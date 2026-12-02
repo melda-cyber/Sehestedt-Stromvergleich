@@ -90,12 +90,9 @@
     </table>
 
 <script>
-    let todayPrices = [];
-    let tomorrowPrices = [];
-    let monthPrices = [];
-    let yearPrices = [];
+    let todayPrices = [], tomorrowPrices = [], monthPrices = [], yearPrices = [];
 
-    function calcGrossFromEurKwhNet(eurKwhNet, netFeesCt) {
+    function calcGross(eurKwhNet, netFeesCt) {
         return ((eurKwhNet * 100) + netFeesCt) * 1.19;
     }
 
@@ -118,40 +115,25 @@
         let todaySum = 0, todayCnt = 0;
 
         todayPrices.forEach(p => {
-            const d = new Date(p.startsAt);
-            const h = d.getHours();
-            const gross = calcGrossFromEurKwhNet(p.energy, netFees);
+            const h = new Date(p.startsAt).getHours();
+            const gross = calcGross(p.energy, netFees);
             const ref = (h >= 0 && h < 5) ? nt : ht;
-
-            todaySum += gross;
-            todayCnt++;
+            todaySum += gross; todayCnt++;
 
             if (h === nowHour) {
                 document.getElementById("cur-price").innerText = gross.toFixed(2).replace('.', ',') + " ct";
                 document.getElementById("cur-diff").innerHTML = formatDiff(gross, ref);
             }
-
             const badge = (h >= 0 && h < 5) ? '<span class="badge-nt">NT</span>' : '<span class="badge-ht">HT</span>';
-            tbody.innerHTML += `<tr>
-                <td>Heute ${String(h).padStart(2,'0')}:00 ${badge}</td>
-                <td><strong>${gross.toFixed(2).replace('.', ',')} ct</strong></td>
-                <td>${ref.toFixed(2).replace('.', ',')} ct</td>
-                <td>${formatDiff(gross, ref)}</td>
-            </tr>`;
+            tbody.innerHTML += `<tr><td>Heute ${String(h).padStart(2,'0')}:00 ${badge}</td><td><strong>${gross.toFixed(2).replace('.', ',')} ct</strong></td><td>${ref.toFixed(2).replace('.', ',')} ct</td><td>${formatDiff(gross, ref)}</td></tr>`;
         });
 
         tomorrowPrices.forEach(p => {
-            const d = new Date(p.startsAt);
-            const h = d.getHours();
-            const gross = calcGrossFromEurKwhNet(p.energy, netFees);
+            const h = new Date(p.startsAt).getHours();
+            const gross = calcGross(p.energy, netFees);
             const ref = (h >= 0 && h < 5) ? nt : ht;
             const badge = (h >= 0 && h < 5) ? '<span class="badge-nt">NT</span>' : '<span class="badge-ht">HT</span>';
-            tbody.innerHTML += `<tr>
-                <td>Morgen ${String(h).padStart(2,'0')}:00 ${badge}</td>
-                <td><strong>${gross.toFixed(2).replace('.', ',')} ct</strong></td>
-                <td>${ref.toFixed(2).replace('.', ',')} ct</td>
-                <td>${formatDiff(gross, ref)}</td>
-            </tr>`;
+            tbody.innerHTML += `<tr><td>Morgen ${String(h).padStart(2,'0')}:00 ${badge}</td><td><strong>${gross.toFixed(2).replace('.', ',')} ct</strong></td><td>${ref.toFixed(2).replace('.', ',')} ct</td><td>${formatDiff(gross, ref)}</td></tr>`;
         });
 
         if (todayCnt > 0) {
@@ -159,27 +141,24 @@
             document.getElementById("day-price").innerText = dayAvg.toFixed(2).replace('.', ',') + " ct";
             document.getElementById("day-diff").innerHTML = formatDiff(dayAvg, refAvg);
         }
-
         if (monthPrices.length > 0) {
-            const mAvg = monthPrices.reduce((s, p) => s + calcGrossFromEurKwhNet(p.energy, netFees), 0) / monthPrices.length;
+            const mAvg = monthPrices.reduce((s, p) => s + calcGross(p.energy, netFees), 0) / monthPrices.length;
             document.getElementById("month-price").innerText = mAvg.toFixed(2).replace('.', ',') + " ct";
             document.getElementById("month-diff").innerHTML = formatDiff(mAvg, refAvg);
         }
-
         if (yearPrices.length > 0) {
-            const yAvg = yearPrices.reduce((s, p) => s + calcGrossFromEurKwhNet(p.energy, netFees), 0) / yearPrices.length;
+            const yAvg = yearPrices.reduce((s, p) => s + calcGross(p.energy, netFees), 0) / yearPrices.length;
             document.getElementById("year-price").innerText = yAvg.toFixed(2).replace('.', ',') + " ct";
             document.getElementById("year-diff").innerHTML = formatDiff(yAvg, refAvg);
         }
     }
 
     async function gql(query) {
-        const res = await fetch("https://tibber.com", {
+        const endpoint = ["https:", "", "://tibber.com", "v1-beta", "gql"].join("/");
+        const token = "3A77EECF61BD445F47241A5A36202185C35AF3AF58609E19B53F3A8872AD7BE1-1";
+        const res = await fetch(endpoint, {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": "Bearer 3A77EECF61BD445F47241A5A36202185C35AF3AF58609E19B53F3A8872AD7BE1-1"
-            },
+            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
             body: JSON.stringify({ query })
         });
         if (!res.ok) throw new Error("HTTP " + res.status);
@@ -189,23 +168,26 @@
     async function loadLive() {
         const status = document.getElementById("status");
         try {
-            // Schritt 1: Heute & Morgen sofort laden
-            const q1 = `{ viewer { homes { currentSubscription { priceInfo {
-                today { startsAt energy }
-                tomorrow { startsAt energy }
-            }}}}} `;
-            const j1 = await gql(q1);
+            const j1 = await gql("{ viewer { homes { currentSubscription { priceInfo { today { startsAt energy } tomorrow { startsAt energy } } } } } }");
             const info1 = j1.data.viewer.homes[0].currentSubscription.priceInfo;
             todayPrices = info1.today || [];
             tomorrowPrices = info1.tomorrow || [];
             render();
             status.innerText = "Lade Monats- & Jahresdurchschnitt...";
 
-            // Schritt 2: Monats- (30 Tage) und Jahreswerte (365 Tage) getrennt laden
-            const q2 = `{ viewer { homes { currentSubscription { priceInfo {
-                month: range(resolution: DAILY, last: 30) { nodes { startsAt energy } }
-                year: range(resolution: DAILY, last: 365) { nodes { startsAt energy } }
-            }}}}} `;
-            const j2 = await gql(q2);
+            const j2 = await gql("{ viewer { homes { currentSubscription { priceInfo { month: range(resolution: DAILY, last: 30) { nodes { energy } } year: range(resolution: DAILY, last: 365) { nodes { energy } } } } } } }");
             const info2 = j2.data.viewer.homes[0].currentSubscription.priceInfo;
             monthPrices = (info2.month && info2.month.nodes) ? info2.month.nodes : [];
+            yearPrices = (info2.year && info2.year.nodes) ? info2.year.nodes : [];
+            render();
+
+            status.innerText = "✅ Live-Daten aktuell (" + new Date().toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'}) + " Uhr)";
+        } catch (e) {
+            status.innerHTML = `<span style="color:#f87171;">❌ Fehler: ${e.message}</span>`;
+        }
+    }
+
+    loadLive();
+</script>
+</body>
+</html>
