@@ -1,34 +1,31 @@
-import urllib.request
-import json
-import time
+import urllib.request, json, time
+from datetime import datetime, timedelta, timezone
 
-def get_json(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read().decode())
+now = datetime.now(timezone.utc)
+s_date = (now - timedelta(days=366)).strftime("%Y-%m-%d")
+e_date = (now + timedelta(days=2)).strftime("%Y-%m-%d")
 
-# Offizielle SMARD-Daten (Bundesnetzagentur, Marktpreis DE/LU = 4169)
-idx = get_json("https://smard.de")
-timestamps = idx.get("timestamps", [])[-54:]  # Die letzten 54 Wochen (über 1 Jahr)
+url = "https://energy-charts.info" + s_date + "&end=" + e_date
+req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+with urllib.request.urlopen(req, timeout=30) as r:
+    raw = json.loads(r.read().decode())
 
-all_points = []
-for ts in timestamps:
-    try:
-        data = get_json(f"https://smard.de_{ts}.json")
-        for p in data.get("series", []):
-            if p[1] is not None:
-                all_points.append({"start_timestamp": p[0], "marketprice": p[1]})
-    except Exception:
-        pass
+hourly = {}
+for sec, price in zip(raw.get("unix_seconds", []), raw.get("price", [])):
+    if price is not None:
+        hourly.setdefault((sec // 3600) * 3600, []).append(price)
+
+all_points = [
+    {"start_timestamp": sec * 1000, "marketprice": sum(vals) / len(vals)}
+    for sec, vals in sorted(hourly.items())
+]
 
 now_ms = int(time.time() * 1000)
-day_ms = 86400 * 1000
-start_today = (now_ms // day_ms) * day_ms - 7200 * 1000
-
-recent = [x for x in all_points if x["start_timestamp"] >= start_today]
-hist = [x for x in all_points if x["start_timestamp"] < start_today]
+start_today = (now_ms // 86400000) * 86400000 - 3600000
 
 with open("daten.json", "w") as f:
-    json.dump({"updated": now_ms, "recent": recent, "hist": hist}, f)
-
-print(f"Erfolgreich gespeichert: {len(recent)} aktuelle, {len(hist)} historische Stunden.")
+    json.dump({
+        "updated": now_ms,
+        "recent": [x for x in all_points if x["start_timestamp"] >= start_today],
+        "hist": [x for x in all_points if x["start_timestamp"] < start_today]
+    }, f)
