@@ -199,6 +199,7 @@
             allHourly = recent.sort((a, b) => a.ts - b.ts);
             render();
             status.innerText = "Lade Monats- & Jahresdurchschnitt...";
+            await new Promise(r => setTimeout(r, 1500));
 
             const hist = await fetchRange(yearAgoStr, todayStr);
             allHourly = hist.concat(recent).sort((a, b) => a.ts - b.ts);
