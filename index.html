@@ -171,7 +171,6 @@
                 const worker = "https://noisy-fog-a84b.timoallgemein.workers.dev/";
         const res = await fetch(worker + "?bzn=DE-LU&start=" + startStr + "&end=" + endStr);
 
-        const res = await fetch("https://" + domain + path);
         if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
         const map = new Map();
