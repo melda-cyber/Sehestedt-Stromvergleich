@@ -16,7 +16,7 @@ jobs:
 
       - name: Börsendaten abrufen (Heute/Morgen + 365 Tage)
         run: |
-          python3 -c '
+          python3 fetch.py '
           import urllib.request, json, time
 
           now_ms = int(time.time() * 1000)
