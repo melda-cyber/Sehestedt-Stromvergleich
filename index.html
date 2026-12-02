@@ -209,19 +209,68 @@
             document.getElementById("year-price").innerText = yAvg.toFixed(2).replace('.', ',') + " ct";
             document.getElementById("year-diff").innerHTML = formatDiff(yAvg, refAvg);
 }
-// Monatstabelle füllen (neuester Monat oben)
-const mBody = document.getElementById("monthly-table");
-mBody.innerHTML = "";
-Array.from(monthGroups.entries())
-.sort((a, b) => b[0].localeCompare(a[0]))
-.slice(0, 13)
-.forEach(([key, g]) => {
-const avg = g.sum / g.cnt;
-mBody.innerHTML += `
-\(MONTH_{N}AMES[b.month]\){b.year}
-${avg.toFixed(2).replace('.', ',')} ct
-${refAvg.toFixed(2).replace('.', ',')} ct
-${formatDiff(avg, refAvg)}
-`;
-});
-}
+        // Monatstabelle füllen (neuester Monat oben)
+        const mBody = document.getElementById("monthly-table");
+        mBody.innerHTML = "";
+        Array.from(monthGroups.entries())
+            .sort((a, b) => b[0].localeCompare(a[0]))
+            .slice(0, 13)
+            .forEach(([key, g]) => {
+                const avg = g.sum / g.cnt;
+                mBody.innerHTML += `<tr>
+                    <td><strong>${MONTH_NAMES[g.month]} ${g.year}</strong></td>
+                    <td><strong>${avg.toFixed(2).replace('.', ',')} ct</strong></td>
+                    <td>${refAvg.toFixed(2).replace('.', ',')} ct</td>
+                    <td>${formatDiff(avg, refAvg)}</td>
+                </tr>`;
+            });
+    }
+
+    async function fetchRange(startStr, endStr) {
+        const worker = "https://workers.dev";
+        const res = await fetch(worker + "?bzn=DE-LU&start=" + startStr + "&end=" + endStr);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        const map = new Map();
+        for (let i = 0; i < data.unix_seconds.length; i++) {
+            const p = data.price[i];
+            if (p == null) continue;
+            const hKey = Math.floor(data.unix_seconds[i] / 3600) * 3600;
+            if (!map.has(hKey)) map.set(hKey, []);
+            map.get(hKey).push(p);
+        }
+        return Array.from(map.entries()).map(([sec, arr]) => ({
+            ts: sec * 1000,
+            price: arr.reduce((a, b) => a + b, 0) / arr.length
+        }));
+    }
+
+    async function loadLive() {
+        const status = document.getElementById("status");
+        const now = new Date();
+        const todayStr = isoDate(now);
+        const tomorrowStr = isoDate(new Date(now.getTime() + 86400000));
+        const yearAgoStr = isoDate(new Date(now.getTime() - 365 * 86400000));
+
+        try {
+            const recent = await fetchRange(todayStr, tomorrowStr);
+            allHourly = recent.sort((a, b) => a.ts - b.ts);
+            render();
+            status.innerText = "Lade Monats- & Jahresdurchschnitt...";
+
+            await new Promise(r => setTimeout(r, 1500));
+
+            const hist = await fetchRange(yearAgoStr, todayStr);
+            allHourly = hist.concat(recent).sort((a, b) => a.ts - b.ts);
+            render();
+
+            status.innerText = "✅ Live-Daten aktuell (" + new Date().toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'}) + " Uhr)";
+        } catch (e) {
+            status.innerHTML = `<span style="color:#f87171;">❌ Fehler: ${e.message}</span>`;
+        }
+    }
+
+    loadLive();
+</script>
+</body>
+</html>
