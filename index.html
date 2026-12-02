@@ -168,7 +168,8 @@
     }
 
     async function fetchRange(startStr, endStr) {
-        const res = await fetch(`https://energy-charts.info{startStr}&end=${endStr}`);
+        const url = "https://energy-charts.info" + startStr + "&end=" + endStr;
+        const res = await fetch(url);
         if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
         const map = new Map();
