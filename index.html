@@ -154,7 +154,7 @@
     }
 
     async function gql(query) {
-        const endpoint = ["https:", "", "://tibber.com", "v1-beta", "gql"].join("/");
+        const endpoint = ["https://tibber.com", "v1-beta", "gql"].join("/");
         const token = "3A77EECF61BD445F47241A5A36202185C35AF3AF58609E19B53F3A8872AD7BE1-1";
         const res = await fetch(endpoint, {
             method: "POST",
