@@ -34,7 +34,7 @@
 
     <h1>⚡ Börsenstrom Sehestedt</h1>
     <div class="sub">EPEX Spot inkl. SH-Netz & Steuern vs. HT/NT-Tarif</div>
-    <div id="status">Lade gespeicherte Börsendaten...</div>
+    <div id="status">Lade Live-Börsendaten...</div>
 
     <div class="grid">
         <div class="card">
@@ -85,15 +85,17 @@
             </tr>
         </thead>
         <tbody id="hourly-table">
-            <tr><td colspan="4">Warte auf Daten...</td></tr>
+            <tr><td colspan="4">Warte auf Börsendaten...</td></tr>
         </tbody>
     </table>
 
 <script>
-    let cachedData = null;
+    let todayPrices = [];
+    let tomorrowPrices = [];
+    let histPrices = [];
 
-    function calcGross(eurMwh, netFees) {
-        return ((eurMwh / 10) + netFees) * 1.19;
+    function calcGrossFromEurKwhNet(eurKwhNet, netFeesCt) {
+        return ((eurKwhNet * 100) + netFeesCt) * 1.19;
     }
 
     function formatDiff(spot, ref) {
@@ -104,36 +106,47 @@
     }
 
     function render() {
-        if (!cachedData) return;
         const netFees = parseFloat(document.getElementById("fees-net").value) || 0;
         const ht = parseFloat(document.getElementById("ht-price").value) || 0;
         const nt = parseFloat(document.getElementById("nt-price").value) || 0;
         const refAvg = (5 * nt + 19 * ht) / 24;
+        const nowHour = new Date().getHours();
 
-        const now = new Date();
-        const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
         const tbody = document.getElementById("hourly-table");
         tbody.innerHTML = "";
         let todaySum = 0, todayCnt = 0;
 
-        cachedData.recent.forEach(item => {
-            const d = new Date(item.start_timestamp);
-            if (d.getTime() < startToday) return;
-            const isToday = d.getDate() === now.getDate() && d.getMonth() === now.getMonth();
+        todayPrices.forEach(p => {
+            const d = new Date(p.startsAt);
             const h = d.getHours();
-            const gross = calcGross(item.marketprice, netFees);
+            const gross = calcGrossFromEurKwhNet(p.energy, netFees);
             const ref = (h >= 0 && h < 5) ? nt : ht;
 
-            if (isToday) {
-                todaySum += gross; todayCnt++;
-                if (h === now.getHours()) {
-                    document.getElementById("cur-price").innerText = gross.toFixed(2).replace('.', ',') + " ct";
-                    document.getElementById("cur-diff").innerHTML = formatDiff(gross, ref);
-                }
+            todaySum += gross;
+            todayCnt++;
+
+            if (h === nowHour) {
+                document.getElementById("cur-price").innerText = gross.toFixed(2).replace('.', ',') + " ct";
+                document.getElementById("cur-diff").innerHTML = formatDiff(gross, ref);
             }
+
             const badge = (h >= 0 && h < 5) ? '<span class="badge-nt">NT</span>' : '<span class="badge-ht">HT</span>';
             tbody.innerHTML += `<tr>
-                <td>${isToday ? "Heute" : "Morgen"} ${String(h).padStart(2,'0')}:00 ${badge}</td>
+                <td>Heute ${String(h).padStart(2,'0')}:00 ${badge}</td>
+                <td><strong>${gross.toFixed(2).replace('.', ',')} ct</strong></td>
+                <td>${ref.toFixed(2).replace('.', ',')} ct</td>
+                <td>${formatDiff(gross, ref)}</td>
+            </tr>`;
+        });
+
+        tomorrowPrices.forEach(p => {
+            const d = new Date(p.startsAt);
+            const h = d.getHours();
+            const gross = calcGrossFromEurKwhNet(p.energy, netFees);
+            const ref = (h >= 0 && h < 5) ? nt : ht;
+            const badge = (h >= 0 && h < 5) ? '<span class="badge-nt">NT</span>' : '<span class="badge-ht">HT</span>';
+            tbody.innerHTML += `<tr>
+                <td>Morgen ${String(h).padStart(2,'0')}:00 ${badge}</td>
                 <td><strong>${gross.toFixed(2).replace('.', ',')} ct</strong></td>
                 <td>${ref.toFixed(2).replace('.', ',')} ct</td>
                 <td>${formatDiff(gross, ref)}</td>
@@ -146,34 +159,58 @@
             document.getElementById("day-diff").innerHTML = formatDiff(dayAvg, refAvg);
         }
 
-        const monthCutoff = startToday - 30 * 86400 * 1000;
-        let mSum = 0, mCnt = 0, ySum = 0, yCnt = 0;
+        if (histPrices.length > 0) {
+            const last30 = histPrices.slice(-720);
+            const mAvg = last30.reduce((s, p) => s + calcGrossFromEurKwhNet(p.energy, netFees), 0) / last30.length;
+            const yAvg = histPrices.reduce((s, p) => s + calcGrossFromEurKwhNet(p.energy, netFees), 0) / histPrices.length;
 
-        cachedData.hist.forEach(item => {
-            const gross = calcGross(item.marketprice, netFees);
-            ySum += gross; yCnt++;
-            if (item.start_timestamp >= monthCutoff) { mSum += gross; mCnt++; }
-        });
-
-        if (mCnt > 0) {
-            const mAvg = mSum / mCnt;
             document.getElementById("month-price").innerText = mAvg.toFixed(2).replace('.', ',') + " ct";
             document.getElementById("month-diff").innerHTML = formatDiff(mAvg, refAvg);
-        }
-        if (yCnt > 0) {
-            const yAvg = ySum / yCnt;
             document.getElementById("year-price").innerText = yAvg.toFixed(2).replace('.', ',') + " ct";
             document.getElementById("year-diff").innerHTML = formatDiff(yAvg, refAvg);
         }
-
-        const upd = new Date(cachedData.updated);
-        document.getElementById("status").innerText = "✅ Stand: " + upd.toLocaleString('de-DE', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) + " Uhr";
     }
 
-    fetch("daten.json?t=" + Date.now())
-        .then(r => { if (!r.ok) throw new Error("daten.json noch nicht erzeugt"); return r.json(); })
-        .then(data => { cachedData = data; render(); })
-        .catch(e => { document.getElementById("status").innerHTML = `<span style="color:#f87171;">❌ ${e.message} (Bitte GitHub Action einmal starten)</span>`; });
+    async function loadLive() {
+        const status = document.getElementById("status");
+        const query = `{
+            viewer {
+                homes {
+                    currentSubscription {
+                        priceInfo {
+                            today { startsAt energy }
+                            tomorrow { startsAt energy }
+                            range(resolution: HOURLY, last: 8760) {
+                                nodes { startsAt energy }
+                            }
+                        }
+                    }
+                }
+            }
+        }`;
+
+        try {
+            const res = await fetch("https://tibber.com", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer 3A77EECF61BD445F47241A5A36202185C35AF3AF58609E19B53F3A8872AD7BE1-1"
+                },
+                body: JSON.stringify({ query })
+            });
+            const json = await res.json();
+            const info = json.data.viewer.homes[0].currentSubscription.priceInfo;
+            todayPrices = info.today || [];
+            tomorrowPrices = info.tomorrow || [];
+            histPrices = (info.range && info.range.nodes) ? info.range.nodes : [];
+            render();
+            status.innerText = "✅ Live-Daten aktuell (" + new Date().toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'}) + " Uhr)";
+        } catch (e) {
+            status.innerHTML = `<span style="color:#f87171;">❌ Fehler: ${e.message}</span>`;
+        }
+    }
+
+    loadLive();
 </script>
 </body>
 </html>
