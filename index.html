@@ -218,7 +218,7 @@ Array.from(monthGroups.entries())
 .forEach(([key, g]) => {
 const avg = g.sum / g.cnt;
 mBody.innerHTML += `
-${g.label}
+\(MONTH_{N}AMES[b.month]\){b.year}
 ${avg.toFixed(2).replace('.', ',')} ct
 ${refAvg.toFixed(2).replace('.', ',')} ct
 ${formatDiff(avg, refAvg)}
