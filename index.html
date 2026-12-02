@@ -92,7 +92,8 @@
 <script>
     let todayPrices = [];
     let tomorrowPrices = [];
-    let histPrices = [];
+    let monthPrices = [];
+    let yearPrices = [];
 
     function calcGrossFromEurKwhNet(eurKwhNet, netFeesCt) {
         return ((eurKwhNet * 100) + netFeesCt) * 1.19;
@@ -159,58 +160,52 @@
             document.getElementById("day-diff").innerHTML = formatDiff(dayAvg, refAvg);
         }
 
-        if (histPrices.length > 0) {
-            const last30 = histPrices.slice(-720);
-            const mAvg = last30.reduce((s, p) => s + calcGrossFromEurKwhNet(p.energy, netFees), 0) / last30.length;
-            const yAvg = histPrices.reduce((s, p) => s + calcGrossFromEurKwhNet(p.energy, netFees), 0) / histPrices.length;
-
+        if (monthPrices.length > 0) {
+            const mAvg = monthPrices.reduce((s, p) => s + calcGrossFromEurKwhNet(p.energy, netFees), 0) / monthPrices.length;
             document.getElementById("month-price").innerText = mAvg.toFixed(2).replace('.', ',') + " ct";
             document.getElementById("month-diff").innerHTML = formatDiff(mAvg, refAvg);
+        }
+
+        if (yearPrices.length > 0) {
+            const yAvg = yearPrices.reduce((s, p) => s + calcGrossFromEurKwhNet(p.energy, netFees), 0) / yearPrices.length;
             document.getElementById("year-price").innerText = yAvg.toFixed(2).replace('.', ',') + " ct";
             document.getElementById("year-diff").innerHTML = formatDiff(yAvg, refAvg);
         }
     }
 
-    async function loadLive() {
-        const status = document.getElementById("status");
-        const query = `{
-            viewer {
-                homes {
-                    currentSubscription {
-                        priceInfo {
-                            today { startsAt energy }
-                            tomorrow { startsAt energy }
-                            range(resolution: HOURLY, last: 8760) {
-                                nodes { startsAt energy }
-                            }
-                        }
-                    }
-                }
-            }
-        }`;
-
-        try {
-            const res = await fetch("https://tibber.com", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": "Bearer 3A77EECF61BD445F47241A5A36202185C35AF3AF58609E19B53F3A8872AD7BE1-1"
-                },
-                body: JSON.stringify({ query })
-            });
-            const json = await res.json();
-            const info = json.data.viewer.homes[0].currentSubscription.priceInfo;
-            todayPrices = info.today || [];
-            tomorrowPrices = info.tomorrow || [];
-            histPrices = (info.range && info.range.nodes) ? info.range.nodes : [];
-            render();
-            status.innerText = "✅ Live-Daten aktuell (" + new Date().toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'}) + " Uhr)";
-        } catch (e) {
-            status.innerHTML = `<span style="color:#f87171;">❌ Fehler: ${e.message}</span>`;
-        }
+    async function gql(query) {
+        const res = await fetch("https://tibber.com", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer 3A77EECF61BD445F47241A5A36202185C35AF3AF58609E19B53F3A8872AD7BE1-1"
+            },
+            body: JSON.stringify({ query })
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
     }
 
-    loadLive();
-</script>
-</body>
-</html>
+    async function loadLive() {
+        const status = document.getElementById("status");
+        try {
+            // Schritt 1: Heute & Morgen sofort laden
+            const q1 = `{ viewer { homes { currentSubscription { priceInfo {
+                today { startsAt energy }
+                tomorrow { startsAt energy }
+            }}}}} `;
+            const j1 = await gql(q1);
+            const info1 = j1.data.viewer.homes[0].currentSubscription.priceInfo;
+            todayPrices = info1.today || [];
+            tomorrowPrices = info1.tomorrow || [];
+            render();
+            status.innerText = "Lade Monats- & Jahresdurchschnitt...";
+
+            // Schritt 2: Monats- (30 Tage) und Jahreswerte (365 Tage) getrennt laden
+            const q2 = `{ viewer { homes { currentSubscription { priceInfo {
+                month: range(resolution: DAILY, last: 30) { nodes { startsAt energy } }
+                year: range(resolution: DAILY, last: 365) { nodes { startsAt energy } }
+            }}}}} `;
+            const j2 = await gql(q2);
+            const info2 = j2.data.viewer.homes[0].currentSubscription.priceInfo;
+            monthPrices = (info2.month && info2.month.nodes) ? info2.month.nodes : [];
