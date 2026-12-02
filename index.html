@@ -88,12 +88,11 @@
             <tr><td colspan="4">Warte auf Börsendaten...</td></tr>
         </tbody>
     </table>
-
 <script>
-    let todayPrices = [], tomorrowPrices = [], monthPrices = [], yearPrices = [];
+    let allHourly = [];
 
-    function calcGross(eurKwhNet, netFeesCt) {
-        return ((eurKwhNet * 100) + netFeesCt) * 1.19;
+    function calcGross(eurMwh, netFeesCt) {
+        return ((eurMwh / 10) + netFeesCt) * 1.19;
     }
 
     function formatDiff(spot, ref) {
@@ -103,37 +102,39 @@
         return `<span class="${cls}">${sign}${diff.toFixed(2).replace('.', ',')} ct</span>`;
     }
 
+    function isoDate(d) {
+        return d.toISOString().split('T')[0];
+    }
+
     function render() {
+        if (!allHourly.length) return;
         const netFees = parseFloat(document.getElementById("fees-net").value) || 0;
         const ht = parseFloat(document.getElementById("ht-price").value) || 0;
         const nt = parseFloat(document.getElementById("nt-price").value) || 0;
         const refAvg = (5 * nt + 19 * ht) / 24;
-        const nowHour = new Date().getHours();
 
+        const now = new Date();
+        const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
         const tbody = document.getElementById("hourly-table");
         tbody.innerHTML = "";
         let todaySum = 0, todayCnt = 0;
 
-        todayPrices.forEach(p => {
-            const h = new Date(p.startsAt).getHours();
-            const gross = calcGross(p.energy, netFees);
+        allHourly.filter(item => item.ts >= startToday).forEach(item => {
+            const d = new Date(item.ts);
+            const isToday = d.getDate() === now.getDate() && d.getMonth() === now.getMonth();
+            const h = d.getHours();
+            const gross = calcGross(item.price, netFees);
             const ref = (h >= 0 && h < 5) ? nt : ht;
-            todaySum += gross; todayCnt++;
 
-            if (h === nowHour) {
-                document.getElementById("cur-price").innerText = gross.toFixed(2).replace('.', ',') + " ct";
-                document.getElementById("cur-diff").innerHTML = formatDiff(gross, ref);
+            if (isToday) {
+                todaySum += gross; todayCnt++;
+                if (h === now.getHours()) {
+                    document.getElementById("cur-price").innerText = gross.toFixed(2).replace('.', ',') + " ct";
+                    document.getElementById("cur-diff").innerHTML = formatDiff(gross, ref);
+                }
             }
             const badge = (h >= 0 && h < 5) ? '<span class="badge-nt">NT</span>' : '<span class="badge-ht">HT</span>';
-            tbody.innerHTML += `<tr><td>Heute ${String(h).padStart(2,'0')}:00 ${badge}</td><td><strong>${gross.toFixed(2).replace('.', ',')} ct</strong></td><td>${ref.toFixed(2).replace('.', ',')} ct</td><td>${formatDiff(gross, ref)}</td></tr>`;
-        });
-
-        tomorrowPrices.forEach(p => {
-            const h = new Date(p.startsAt).getHours();
-            const gross = calcGross(p.energy, netFees);
-            const ref = (h >= 0 && h < 5) ? nt : ht;
-            const badge = (h >= 0 && h < 5) ? '<span class="badge-nt">NT</span>' : '<span class="badge-ht">HT</span>';
-            tbody.innerHTML += `<tr><td>Morgen ${String(h).padStart(2,'0')}:00 ${badge}</td><td><strong>${gross.toFixed(2).replace('.', ',')} ct</strong></td><td>${ref.toFixed(2).replace('.', ',')} ct</td><td>${formatDiff(gross, ref)}</td></tr>`;
+            tbody.innerHTML += `<tr><td>${isToday ? "Heute" : "Morgen"} ${String(h).padStart(2,'0')}:00 ${badge}</td><td><strong>${gross.toFixed(2).replace('.', ',')} ct</strong></td><td>${ref.toFixed(2).replace('.', ',')} ct</td><td>${formatDiff(gross, ref)}</td></tr>`;
         });
 
         if (todayCnt > 0) {
@@ -141,44 +142,64 @@
             document.getElementById("day-price").innerText = dayAvg.toFixed(2).replace('.', ',') + " ct";
             document.getElementById("day-diff").innerHTML = formatDiff(dayAvg, refAvg);
         }
-        if (monthPrices.length > 0) {
-            const mAvg = monthPrices.reduce((s, p) => s + calcGross(p.energy, netFees), 0) / monthPrices.length;
+
+        const monthCutoff = startToday - 30 * 86400 * 1000;
+        const yearCutoff = startToday - 365 * 86400 * 1000;
+        let mSum = 0, mCnt = 0, ySum = 0, yCnt = 0;
+
+        allHourly.forEach(item => {
+            if (item.ts >= yearCutoff && item.ts < startToday) {
+                const gross = calcGross(item.price, netFees);
+                ySum += gross; yCnt++;
+                if (item.ts >= monthCutoff) { mSum += gross; mCnt++; }
+            }
+        });
+
+        if (mCnt > 0) {
+            const mAvg = mSum / mCnt;
             document.getElementById("month-price").innerText = mAvg.toFixed(2).replace('.', ',') + " ct";
             document.getElementById("month-diff").innerHTML = formatDiff(mAvg, refAvg);
         }
-        if (yearPrices.length > 0) {
-            const yAvg = yearPrices.reduce((s, p) => s + calcGross(p.energy, netFees), 0) / yearPrices.length;
+        if (yCnt > 0) {
+            const yAvg = ySum / yCnt;
             document.getElementById("year-price").innerText = yAvg.toFixed(2).replace('.', ',') + " ct";
             document.getElementById("year-diff").innerHTML = formatDiff(yAvg, refAvg);
         }
     }
 
-    async function gql(query) {
-        const endpoint = ["https://tibber.com", "v1-beta", "gql"].join("/");
-        const token = "3A77EECF61BD445F47241A5A36202185C35AF3AF58609E19B53F3A8872AD7BE1-1";
-        const res = await fetch(endpoint, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
-            body: JSON.stringify({ query })
-        });
+    async function fetchRange(startStr, endStr) {
+        const res = await fetch(`https://energy-charts.info{startStr}&end=${endStr}`);
         if (!res.ok) throw new Error("HTTP " + res.status);
-        return res.json();
+        const data = await res.json();
+        const map = new Map();
+        for (let i = 0; i < data.unix_seconds.length; i++) {
+            const p = data.price[i];
+            if (p == null) continue;
+            const hKey = Math.floor(data.unix_seconds[i] / 3600) * 3600;
+            if (!map.has(hKey)) map.set(hKey, []);
+            map.get(hKey).push(p);
+        }
+        return Array.from(map.entries()).map(([sec, arr]) => ({
+            ts: sec * 1000,
+            price: arr.reduce((a, b) => a + b, 0) / arr.length
+        }));
     }
 
     async function loadLive() {
         const status = document.getElementById("status");
+        const now = new Date();
+        const todayStr = isoDate(now);
+        const tomorrowStr = isoDate(new Date(now.getTime() + 86400000));
+        const yearAgoStr = isoDate(new Date(now.getTime() - 365 * 86400000));
+
         try {
-            const j1 = await gql("{ viewer { homes { currentSubscription { priceInfo { today { startsAt energy } tomorrow { startsAt energy } } } } } }");
-            const info1 = j1.data.viewer.homes[0].currentSubscription.priceInfo;
-            todayPrices = info1.today || [];
-            tomorrowPrices = info1.tomorrow || [];
+            const recent = await fetchRange(todayStr, tomorrowStr);
+            allHourly = recent.sort((a, b) => a.ts - b.ts);
             render();
             status.innerText = "Lade Monats- & Jahresdurchschnitt...";
 
-            const j2 = await gql("{ viewer { homes { currentSubscription { priceInfo { month: range(resolution: DAILY, last: 30) { nodes { energy } } year: range(resolution: DAILY, last: 365) { nodes { energy } } } } } } }");
-            const info2 = j2.data.viewer.homes[0].currentSubscription.priceInfo;
-            monthPrices = (info2.month && info2.month.nodes) ? info2.month.nodes : [];
-            yearPrices = (info2.year && info2.year.nodes) ? info2.year.nodes : [];
+            const hist = await fetchRange(yearAgoStr, todayStr);
+            allHourly = hist.concat(recent).sort((a, b) => a.ts - b.ts);
             render();
 
             status.innerText = "✅ Live-Daten aktuell (" + new Date().toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'}) + " Uhr)";
@@ -191,3 +212,4 @@
 </script>
 </body>
 </html>
+
