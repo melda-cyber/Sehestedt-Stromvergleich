@@ -194,7 +194,7 @@
                 const d = new Date(item.ts);
                 const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
                 const label = `${monthNames[d.getMonth()]} ${d.getFullYear()}`;
-                if (!monthGroups.has(key)) monthGroups.set(key, { label, sum: 0, cnt: 0 });
+                if (!monthGroups.has(key)) monthGroups.set(key, { year: d.getFullYear(), month: d.getMonth(), sum: 0, cnt: 0 });
                 const g = monthGroups.get(key);
                 g.sum += gross;
                 g.cnt++;
