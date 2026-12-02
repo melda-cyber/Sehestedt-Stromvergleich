@@ -227,7 +227,7 @@
     }
 
     async function fetchRange(startStr, endStr) {
-        const worker = "https://workers.dev";
+        const worker = "https://noisy-fog-a84b.timoallgemein.workers.dev/";
         const res = await fetch(worker + "?bzn=DE-LU&start=" + startStr + "&end=" + endStr);
         if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
