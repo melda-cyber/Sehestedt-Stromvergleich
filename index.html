@@ -10,6 +10,7 @@
         :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --accent: #38bdf8; --green: #4ade80; --red: #f87171; }
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 16px; max-width: 800px; margin: auto; }
         h1 { font-size: 1.35rem; margin: 0 0 4px 0; }
+        h2 { font-size: 1.05rem; margin: 22px 0 8px 0; color: #cbd5e1; }
         .sub { color: #94a3b8; font-size: 0.85rem; margin-bottom: 10px; }
         #status { font-size: 0.85rem; color: var(--accent); margin-bottom: 14px; font-weight: bold; }
         .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 16px; }
@@ -22,7 +23,7 @@
         .settings { background: var(--card); padding: 14px; border-radius: 12px; margin-bottom: 16px; font-size: 0.9rem; }
         .settings input { width: 75px; background: #0f172a; color: white; border: 1px solid #334155; padding: 5px 8px; border-radius: 6px; text-align: right; }
         .row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-        table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 12px; overflow: hidden; font-size: 0.88rem; }
+        table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 12px; overflow: hidden; font-size: 0.88rem; margin-bottom: 16px; }
         th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid #334155; }
         th { background: #0f172a; color: #94a3b8; }
         .badge-nt { background: #0284c7; color: white; padding: 2px 5px; border-radius: 4px; font-size: 0.72rem; }
@@ -62,7 +63,7 @@
     <div class="settings">
         <div class="row">
             <span>Abgaben Sehestedt (netto):</span>
-            <div><input type="number" id="fees-net" value="15.02" step="0.01"> ct</div>
+            <div><input type="number" id="fees-net" value="15.13" step="0.01"> ct</div>
         </div>
         <div class="row">
             <span>HT-Tarif (05–24 Uhr, brutto):</span>
@@ -72,9 +73,25 @@
             <span>NT-Tarif (00–05 Uhr, brutto):</span>
             <div><input type="number" id="nt-price" value="22.32" step="0.01"> ct</div>
         </div>
-        <button onclick="render()">Neu berechnen</button>
+        <button onclick="saveAndRender()">Speichern & Neu berechnen</button>
     </div>
 
+    <h2>📅 Monatsübersicht (letzte 12 Monate)</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Monat</th>
+                <th>Ø Börse</th>
+                <th>HT/NT Ø</th>
+                <th>Differenz</th>
+            </tr>
+        </thead>
+        <tbody id="monthly-table">
+            <tr><td colspan="4">Lade Monatswerte...</td></tr>
+        </tbody>
+    </table>
+
+    <h2>🕒 Stundenpreise (Heute & Morgen)</h2>
     <table>
         <thead>
             <tr>
@@ -88,8 +105,21 @@
             <tr><td colspan="4">Warte auf Börsendaten...</td></tr>
         </tbody>
     </table>
+
 <script>
     let allHourly = [];
+
+    // Gespeicherte Werte beim Start laden
+    if (localStorage.getItem("feesNet")) document.getElementById("fees-net").value = localStorage.getItem("feesNet");
+    if (localStorage.getItem("htPrice")) document.getElementById("ht-price").value = localStorage.getItem("htPrice");
+    if (localStorage.getItem("ntPrice")) document.getElementById("nt-price").value = localStorage.getItem("ntPrice");
+
+    function saveAndRender() {
+        localStorage.setItem("feesNet", document.getElementById("fees-net").value);
+        localStorage.setItem("htPrice", document.getElementById("ht-price").value);
+        localStorage.setItem("ntPrice", document.getElementById("nt-price").value);
+        render();
+    }
 
     function calcGross(eurMwh, netFeesCt) {
         return ((eurMwh / 10) + netFeesCt) * 1.19;
@@ -119,6 +149,7 @@
         tbody.innerHTML = "";
         let todaySum = 0, todayCnt = 0;
 
+        // 1. Stundenpreise (Heute & Morgen)
         allHourly.filter(item => item.ts >= startToday).forEach(item => {
             const d = new Date(item.ts);
             const isToday = d.getDate() === now.getDate() && d.getMonth() === now.getMonth();
@@ -143,15 +174,28 @@
             document.getElementById("day-diff").innerHTML = formatDiff(dayAvg, refAvg);
         }
 
+        // 2. 30-Tage & 365-Tage Schnitt + Monatsgruppierung (Januar, Februar, ...)
         const monthCutoff = startToday - 30 * 86400 * 1000;
         const yearCutoff = startToday - 365 * 86400 * 1000;
         let mSum = 0, mCnt = 0, ySum = 0, yCnt = 0;
 
+        const monthGroups = new Map();
+        const monthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+
         allHourly.forEach(item => {
+            const gross = calcGross(item.price, netFees);
             if (item.ts >= yearCutoff && item.ts < startToday) {
-                const gross = calcGross(item.price, netFees);
                 ySum += gross; yCnt++;
                 if (item.ts >= monthCutoff) { mSum += gross; mCnt++; }
+            }
+            if (item.ts <= now.getTime()) {
+                const d = new Date(item.ts);
+                const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+                const label = `${monthNames[d.getMonth()]} ${d.getFullYear()}`;
+                if (!monthGroups.has(key)) monthGroups.set(key, { label, sum: 0, cnt: 0 });
+                const g = monthGroups.get(key);
+                g.sum += gross;
+                g.cnt++;
             }
         });
 
@@ -164,55 +208,20 @@
             const yAvg = ySum / yCnt;
             document.getElementById("year-price").innerText = yAvg.toFixed(2).replace('.', ',') + " ct";
             document.getElementById("year-diff").innerHTML = formatDiff(yAvg, refAvg);
-        }
-    }
-
-    async function fetchRange(startStr, endStr) {
-                const worker = "https://noisy-fog-a84b.timoallgemein.workers.dev/";
-        const res = await fetch(worker + "?bzn=DE-LU&start=" + startStr + "&end=" + endStr);
-
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const data = await res.json();
-        const map = new Map();
-        for (let i = 0; i < data.unix_seconds.length; i++) {
-            const p = data.price[i];
-            if (p == null) continue;
-            const hKey = Math.floor(data.unix_seconds[i] / 3600) * 3600;
-            if (!map.has(hKey)) map.set(hKey, []);
-            map.get(hKey).push(p);
-        }
-        return Array.from(map.entries()).map(([sec, arr]) => ({
-            ts: sec * 1000,
-            price: arr.reduce((a, b) => a + b, 0) / arr.length
-        }));
-    }
-
-    async function loadLive() {
-        const status = document.getElementById("status");
-        const now = new Date();
-        const todayStr = isoDate(now);
-        const tomorrowStr = isoDate(new Date(now.getTime() + 86400000));
-        const yearAgoStr = isoDate(new Date(now.getTime() - 365 * 86400000));
-
-        try {
-            const recent = await fetchRange(todayStr, tomorrowStr);
-            allHourly = recent.sort((a, b) => a.ts - b.ts);
-            render();
-            status.innerText = "Lade Monats- & Jahresdurchschnitt...";
-            await new Promise(r => setTimeout(r, 1500));
-
-            const hist = await fetchRange(yearAgoStr, todayStr);
-            allHourly = hist.concat(recent).sort((a, b) => a.ts - b.ts);
-            render();
-
-            status.innerText = "✅ Live-Daten aktuell (" + new Date().toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'}) + " Uhr)";
-        } catch (e) {
-            status.innerHTML = `<span style="color:#f87171;">❌ Fehler: ${e.message}</span>`;
-        }
-    }
-
-    loadLive();
-</script>
-</body>
-</html>
-
+}
+// Monatstabelle füllen (neuester Monat oben)
+const mBody = document.getElementById("monthly-table");
+mBody.innerHTML = "";
+Array.from(monthGroups.entries())
+.sort((a, b) => b[0].localeCompare(a[0]))
+.slice(0, 13)
+.forEach(([key, g]) => {
+const avg = g.sum / g.cnt;
+mBody.innerHTML += `
+${g.label}
+${avg.toFixed(2).replace('.', ',')} ct
+${refAvg.toFixed(2).replace('.', ',')} ct
+${formatDiff(avg, refAvg)}
+`;
+});
+}
