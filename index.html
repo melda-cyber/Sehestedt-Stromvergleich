@@ -168,7 +168,10 @@
     }
 
     async function fetchRange(startStr, endStr) {
-        const url = "https://energy-charts.info" + startStr + "&end=" + endStr;
+                const domain = "api.energy-charts.info";
+        const path = "/price?bzn=DE-LU&start=" + startStr + "&end=" + endStr;
+        const res = await fetch("https://" + domain + path);
+
         const res = await fetch(url);
         if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
