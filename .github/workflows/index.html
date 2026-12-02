@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <title>Strompreis Sehestedt</title>
+    <style>
+        :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --accent: #38bdf8; --green: #4ade80; --red: #f87171; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 16px; max-width: 800px; margin: auto; }
+        h1 { font-size: 1.35rem; margin: 0 0 4px 0; }
+        .sub { color: #94a3b8; font-size: 0.85rem; margin-bottom: 10px; }
+        #status { font-size: 0.85rem; color: var(--accent); margin-bottom: 14px; font-weight: bold; }
+        .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 16px; }
+        .card { background: var(--card); padding: 14px; border-radius: 12px; }
+        .card-title { font-size: 0.75rem; color: #94a3b8; text-transform: uppercase; }
+        .price { font-size: 1.5rem; font-weight: bold; margin: 4px 0; }
+        .diff { font-size: 0.82rem; font-weight: 600; }
+        .cheaper { color: var(--green); }
+        .expensive { color: var(--red); }
+        .settings { background: var(--card); padding: 14px; border-radius: 12px; margin-bottom: 16px; font-size: 0.9rem; }
+        .settings input { width: 75px; background: #0f172a; color: white; border: 1px solid #334155; padding: 5px 8px; border-radius: 6px; text-align: right; }
+        .row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 12px; overflow: hidden; font-size: 0.88rem; }
+        th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid #334155; }
+        th { background: #0f172a; color: #94a3b8; }
+        .badge-nt { background: #0284c7; color: white; padding: 2px 5px; border-radius: 4px; font-size: 0.72rem; }
+        .badge-ht { background: #475569; color: white; padding: 2px 5px; border-radius: 4px; font-size: 0.72rem; }
+        button { background: var(--accent); color: #0f172a; border: none; padding: 10px; border-radius: 8px; font-weight: bold; width: 100%; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+    <h1>⚡ Börsenstrom Sehestedt</h1>
+    <div class="sub">EPEX Spot inkl. SH-Netz & Steuern vs. HT/NT-Tarif</div>
+    <div id="status">Lade gespeicherte Börsendaten...</div>
+
+    <div class="grid">
+        <div class="card">
+            <div class="card-title">Aktuelle Stunde</div>
+            <div class="price" id="cur-price">-- ct</div>
+            <div class="diff" id="cur-diff">--</div>
+        </div>
+        <div class="card">
+            <div class="card-title">Ø Heute (24h)</div>
+            <div class="price" id="day-price">-- ct</div>
+            <div class="diff" id="day-diff">HT/NT Ø: 30,23 ct</div>
+        </div>
+        <div class="card">
+            <div class="card-title">Ø Monat (30 Tage)</div>
+            <div class="price" id="month-price">-- ct</div>
+            <div class="diff" id="month-diff">HT/NT Ø: 30,23 ct</div>
+        </div>
+        <div class="card">
+            <div class="card-title">Ø Jahr (365 Tage)</div>
+            <div class="price" id="year-price">-- ct</div>
+            <div class="diff" id="year-diff">HT/NT Ø: 30,23 ct</div>
+        </div>
+    </div>
+
+    <div class="settings">
+        <div class="row">
+            <span>Abgaben Sehestedt (netto):</span>
+            <div><input type="number" id="fees-net" value="15.02" step="0.01"> ct</div>
+        </div>
+        <div class="row">
+            <span>HT-Tarif (05–24 Uhr, brutto):</span>
+            <div><input type="number" id="ht-price" value="32.31" step="0.01"> ct</div>
+        </div>
+        <div class="row">
+            <span>NT-Tarif (00–05 Uhr, brutto):</span>
+            <div><input type="number" id="nt-price" value="22.32" step="0.01"> ct</div>
+        </div>
+        <button onclick="render()">Neu berechnen</button>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Uhrzeit</th>
+                <th>Börse</th>
+                <th>Tarif</th>
+                <th>Differenz</th>
+            </tr>
+        </thead>
+        <tbody id="hourly-table">
+            <tr><td colspan="4">Warte auf Daten...</td></tr>
+        </tbody>
+    </table>
+
+<script>
+    let cachedData = null;
+
+    function calcGross(eurMwh, netFees) {
+        return ((eurMwh / 10) + netFees) * 1.19;
+    }
+
+    function formatDiff(spot, ref) {
+        const diff = spot - ref;
+        const sign = diff > 0 ? "+" : "";
+        const cls = diff <= 0 ? "cheaper" : "expensive";
+        return `<span class="${cls}">${sign}${diff.toFixed(2).replace('.', ',')} ct</span>`;
+    }
+
+    function render() {
+        if (!cachedData) return;
+        const netFees = parseFloat(document.getElementById("fees-net").value) || 0;
+        const ht = parseFloat(document.getElementById("ht-price").value) || 0;
+        const nt = parseFloat(document.getElementById("nt-price").value) || 0;
+        const refAvg = (5 * nt + 19 * ht) / 24;
+
+        const now = new Date();
+        const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const tbody = document.getElementById("hourly-table");
+        tbody.innerHTML = "";
+        let todaySum = 0, todayCnt = 0;
+
+        cachedData.recent.forEach(item => {
+            const d = new Date(item.start_timestamp);
+            if (d.getTime() < startToday) return;
+            const isToday = d.getDate() === now.getDate() && d.getMonth() === now.getMonth();
+            const h = d.getHours();
+            const gross = calcGross(item.marketprice, netFees);
+            const ref = (h >= 0 && h < 5) ? nt : ht;
+
+            if (isToday) {
+                todaySum += gross; todayCnt++;
+                if (h === now.getHours()) {
+                    document.getElementById("cur-price").innerText = gross.toFixed(2).replace('.', ',') + " ct";
+                    document.getElementById("cur-diff").innerHTML = formatDiff(gross, ref);
+                }
+            }
+            const badge = (h >= 0 && h < 5) ? '<span class="badge-nt">NT</span>' : '<span class="badge-ht">HT</span>';
+            tbody.innerHTML += `<tr>
+                <td>${isToday ? "Heute" : "Morgen"} ${String(h).padStart(2,'0')}:00 ${badge}</td>
+                <td><strong>${gross.toFixed(2).replace('.', ',')} ct</strong></td>
+                <td>${ref.toFixed(2).replace('.', ',')} ct</td>
+                <td>${formatDiff(gross, ref)}</td>
+            </tr>`;
+        });
+
+        if (todayCnt > 0) {
+            const dayAvg = todaySum / todayCnt;
+            document.getElementById("day-price").innerText = dayAvg.toFixed(2).replace('.', ',') + " ct";
+            document.getElementById("day-diff").innerHTML = formatDiff(dayAvg, refAvg);
+        }
+
+        const monthCutoff = startToday - 30 * 86400 * 1000;
+        let mSum = 0, mCnt = 0, ySum = 0, yCnt = 0;
+
+        cachedData.hist.forEach(item => {
+            const gross = calcGross(item.marketprice, netFees);
+            ySum += gross; yCnt++;
+            if (item.start_timestamp >= monthCutoff) { mSum += gross; mCnt++; }
+        });
+
+        if (mCnt > 0) {
+            const mAvg = mSum / mCnt;
+            document.getElementById("month-price").innerText = mAvg.toFixed(2).replace('.', ',') + " ct";
+            document.getElementById("month-diff").innerHTML = formatDiff(mAvg, refAvg);
+        }
+        if (yCnt > 0) {
+            const yAvg = ySum / yCnt;
+            document.getElementById("year-price").innerText = yAvg.toFixed(2).replace('.', ',') + " ct";
+            document.getElementById("year-diff").innerHTML = formatDiff(yAvg, refAvg);
+        }
+
+        const upd = new Date(cachedData.updated);
+        document.getElementById("status").innerText = "✅ Stand: " + upd.toLocaleString('de-DE', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) + " Uhr";
+    }
+
+    fetch("daten.json?t=" + Date.now())
+        .then(r => { if (!r.ok) throw new Error("daten.json noch nicht erzeugt"); return r.json(); })
+        .then(data => { cachedData = data; render(); })
+        .catch(e => { document.getElementById("status").innerHTML = `<span style="color:#f87171;">❌ ${e.message} (Bitte GitHub Action einmal starten)</span>`; });
+</script>
+</body>
+</html>
