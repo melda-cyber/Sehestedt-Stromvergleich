@@ -1,7 +1,7 @@
 import urllib.request, json, time
 
 def get_awattar(start_ms, end_ms):
-    url = f"https://awattar.de{start_ms}&end={end_ms}"
+    url = f"https://api.awattar.de{start_ms}&end={end_ms}"
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read().decode()).get("data", [])
